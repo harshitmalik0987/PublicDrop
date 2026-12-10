@@ -1,1 +1,53 @@
-h
+name: Build APK from zip
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main, master]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: unzip -q PublicDROP-Android.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Signing key (permanent if you added the secrets, otherwise temporary)
+        env:
+          KS_B64: ${{ secrets.PD_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.PD_KS_PASS }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/pd.jks"
+            echo "PD_KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "Using your permanent signing key"
+          else
+            echo "::warning::No permanent key found. Add secrets PD_KEYSTORE_B64 and PD_KS_PASS. Using a temporary key for this build."
+            keytool -genkeypair -keystore "$RUNNER_TEMP/pd.jks" -alias pd -keyalg RSA -keysize 2048 -validity 10000 -storepass publicdrop-pass -keypass publicdrop-pass -dname "CN=PublicDROP"
+            echo "PD_KS_PASS=publicdrop-pass" >> "$GITHUB_ENV"
+          fi
+          echo "PD_KEYSTORE=$RUNNER_TEMP/pd.jks" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: PublicDROP-Android
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Show signing fingerprint
+        run: |
+          APK=$(find PublicDROP-Android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          echo "APK: $APK"
+          keytool -printcert -jarfile "$APK" | grep -E "SHA256|Owner" || true
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: PublicDROP app ${{ github.run_number }}
+          files: PublicDROP-Android/app/build/outputs/apk/release/*.apk
+          fail_on_unmatched_files: true
+
+          
