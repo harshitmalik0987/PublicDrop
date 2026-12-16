@@ -41,7 +41,8 @@ jobs:
         run: |
           APK=$(find PublicDROP-Android/app/build/outputs/apk/release -name "*.apk" | head -1)
           echo "APK: $APK"
-          keytool -printcert -jarfile "$APK" | grep -E "SHA256|Owner" || true
+          SIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          "$SIGNER" verify --print-certs "$APK"
       - name: Publish APK to Releases
         uses: softprops/action-gh-release@v2
         with:
@@ -49,5 +50,3 @@ jobs:
           name: PublicDROP app ${{ github.run_number }}
           files: PublicDROP-Android/app/build/outputs/apk/release/*.apk
           fail_on_unmatched_files: true
-
-          
